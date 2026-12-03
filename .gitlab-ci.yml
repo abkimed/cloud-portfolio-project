@@ -64,11 +64,7 @@ deploy-ecs:
     - NEW_IMAGE="${ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${APP_NAME}-app:${CI_COMMIT_SHORT_SHA}"
     - aws ecs describe-task-definition --task-definition "$TASK_FAMILY" --query taskDefinition > current.json
     - >
-      jq --arg IMG "$NEW_IMAGE"
-      '.containerDefinitions[0].image = $IMG
-      | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
-            .compatibilities, .registeredAt, .registeredBy)'
-      current.json > new.json
+         - jq --arg IMG "$NEW_IMAGE" '.containerDefinitions[0].image = $IMG | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)' current.json > new.json
     - NEW_ARN=$(aws ecs register-task-definition --cli-input-json file://new.json --query taskDefinition.taskDefinitionArn --output text)
     - echo "Registered $NEW_ARN"
     - aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$NEW_ARN" --query 'service.serviceName' --output text
