@@ -1,9 +1,13 @@
 stages:
   - check
   - build
+  - deploy
 
 default:
   image: python:3.11-slim
+
+variables:
+  APP_NAME: cloud-portfolio
 
 lint:
   stage: check
@@ -32,9 +36,41 @@ build-image:
     IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
     CACHE_IMAGE: $CI_REGISTRY_IMAGE:latest
   script:
-    - docker info
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     - docker pull "$CACHE_IMAGE" || true
     - docker build --cache-from "$CACHE_IMAGE" --build-arg BUILDKIT_INLINE_CACHE=1 -t "$IMAGE_TAG" -t "$CACHE_IMAGE" src/app
     - docker push "$IMAGE_TAG"
     - docker push "$CACHE_IMAGE"
+    # Also publish to AWS ECR
+    - apk add --no-cache aws-cli
+    - ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+    - ECR_IMAGE="${ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${APP_NAME}-app:${CI_COMMIT_SHORT_SHA}"
+    - aws ecr get-login-password | docker login --username AWS --password-stdin "${ECR_IMAGE%%/*}"
+    - docker tag "$IMAGE_TAG" "$ECR_IMAGE"
+    - docker push "$ECR_IMAGE"
+
+deploy-ecs:
+  stage: deploy
+  image: alpine:3.21
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    CLUSTER: ${APP_NAME}-cluster
+    SERVICE: ${APP_NAME}-service
+    TASK_FAMILY: ${APP_NAME}-app
+  script:
+    - apk add --no-cache aws-cli jq
+    - ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+    - NEW_IMAGE="${ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${APP_NAME}-app:${CI_COMMIT_SHORT_SHA}"
+    - aws ecs describe-task-definition --task-definition "$TASK_FAMILY" --query taskDefinition > current.json
+    - >
+      jq --arg IMG "$NEW_IMAGE"
+      '.containerDefinitions[0].image = $IMG
+      | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+            .compatibilities, .registeredAt, .registeredBy)'
+      current.json > new.json
+    - NEW_ARN=$(aws ecs register-task-definition --cli-input-json file://new.json --query taskDefinition.taskDefinitionArn --output text)
+    - echo "Registered $NEW_ARN"
+    - aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$NEW_ARN" --query 'service.serviceName' --output text
+    - aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+    - echo "Deployed $NEW_IMAGE"
