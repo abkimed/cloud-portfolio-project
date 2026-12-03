@@ -15,7 +15,7 @@ DB_PORT = os.getenv("DB_PORT", "5432")
 
 @app.get("/health", status_code=200)
 def health_check():
-    """Liveness probe for Load Balancer and ECS health checks."""
+        """Liveness probe used by load balancer and ECS health checks."""
     return {"status": "healthy", "service": "cloud-portfolio-app"}
 
 
