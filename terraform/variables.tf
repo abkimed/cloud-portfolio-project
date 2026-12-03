@@ -9,3 +9,8 @@ variable "project_name" {
   type        = string
   default     = "cloud-portfolio"
 }
+variable "vpc_cidr" {
+  description = "Address range for the VPC"
+  type        = string
+  default     = "10.0.0.0/16"
+}
