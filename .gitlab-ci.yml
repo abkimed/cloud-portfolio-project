@@ -30,8 +30,11 @@ build-image:
     DOCKER_TLS_VERIFY: "1"
     DOCKER_CERT_PATH: "/certs/client"
     IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+    CACHE_IMAGE: $CI_REGISTRY_IMAGE:latest
   script:
     - docker info
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-    - docker build -t "$IMAGE_TAG" src/app
+    - docker pull "$CACHE_IMAGE" || true
+    - docker build --cache-from "$CACHE_IMAGE" --build-arg BUILDKIT_INLINE_CACHE=1 -t "$IMAGE_TAG" -t "$CACHE_IMAGE" src/app
     - docker push "$IMAGE_TAG"
+    - docker push "$CACHE_IMAGE"
