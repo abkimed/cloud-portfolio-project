@@ -3,11 +3,8 @@ FROM mirror.gcr.io/library/python:3.11-slim AS builder
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc \
-    libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
-
+# psycopg2-binary ships pre-compiled with its own libpq,
+# so no compiler or system libraries are needed
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
@@ -15,10 +12,6 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 FROM mirror.gcr.io/library/python:3.11-slim
 
 WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 \
-    && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /install /usr/local
 COPY . .
